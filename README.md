@@ -12,6 +12,10 @@ Visit at: https://swarm-robotics-project.vercel.app/
 - **Guided Spotlight Tour:** Step-by-step walkthrough (skippable, with keyboard navigation) explaining every control and output.
 - **State Export:** Download `state.json` to load generated configurations directly into the Python simulation scripts.
 
-## Demo:
-./assets/graph_view.png
-./assets/real_example.png
+## Demo
+
+### Graph / Algorithm Mode
+![Graph view of the swarm exploring the grid](./assets/graph_view.png)
+
+### Real-Life: Cleaning Agents Mode
+![Cleaning agents view](./assets/real_example.png)
