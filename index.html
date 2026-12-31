@@ -1,0 +1,1784 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Swarm Robotics — Grid Exploration & Symmetry Breaking Simulator</title>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --paper: #ffffff;
+      --surface: #ffffff;
+      --surface-alt: #f8fafc;
+      --border: #cbd5e1;
+      --border-strong: #94a3b8;
+      --text: #0f172a;
+      --text-muted: #475569;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --accent: #0ea5e9;
+      --success: #16a34a;
+      --warning: #d97706;
+      --danger: #dc2626;
+      --blocked: #1e293b;
+      --grid-line: #cbd5e1;
+      --shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
+      --radius: 12px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Top Bar */
+    .topbar {
+      background: var(--paper);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-badge {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #2563eb, #0ea5e9);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 16px;
+    }
+
+    .brand h1 {
+      font-size: 1rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .brand p {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+    }
+
+    .topbar-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .mode-switch {
+      display: inline-flex;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 3px;
+      gap: 3px;
+    }
+
+    .mode-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 0.8rem;
+      font-weight: 600;
+      padding: 6px 11px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .mode-btn.active {
+      background: var(--paper);
+      color: var(--primary);
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
+    }
+
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--paper);
+      color: var(--text);
+      font-size: 0.82rem;
+      font-weight: 600;
+      padding: 7px 12px;
+      border-radius: 9px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.15s ease;
+    }
+
+    .btn:hover:not(:disabled) {
+      border-color: var(--border-strong);
+      background: var(--surface-alt);
+    }
+
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: #fff;
+      border-color: transparent;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--primary-hover);
+    }
+
+    .btn-success {
+      background: var(--success);
+      color: #fff;
+      border-color: transparent;
+    }
+
+    .btn-success:hover:not(:disabled) {
+      background: #15803d;
+    }
+
+    .btn-sm {
+      padding: 5px 9px;
+      font-size: 0.76rem;
+    }
+
+    /* Main Workspace */
+    .workspace {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 310px 1fr 290px;
+      gap: 14px;
+      padding: 14px;
+      max-width: 1680px;
+      width: 100%;
+      margin: 0 auto;
+      align-items: start;
+    }
+
+    .workspace.left-collapsed {
+      grid-template-columns: 44px 1fr 290px;
+    }
+
+    .workspace.right-collapsed {
+      grid-template-columns: 310px 1fr 44px;
+    }
+
+    .workspace.left-collapsed.right-collapsed {
+      grid-template-columns: 44px 1fr 44px;
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+
+    .panel-header {
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: var(--surface-alt);
+    }
+
+    .panel-title {
+      font-size: 0.86rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text);
+    }
+
+    .panel-body {
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .panel.collapsed .panel-body,
+    .panel.collapsed .panel-title {
+      display: none;
+    }
+
+    .panel.collapsed .panel-header {
+      padding: 10px 6px;
+      justify-content: center;
+      border-bottom: none;
+    }
+
+    .icon-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--paper);
+      color: var(--text);
+      font-size: 0.85rem;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+    }
+
+    .icon-btn:hover {
+      background: var(--bg);
+    }
+
+    /* Controls */
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .field-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .field label {
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .num-input {
+      width: 68px;
+      padding: 4px 7px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      text-align: center;
+      color: var(--text);
+      background: var(--paper);
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--primary);
+      cursor: pointer;
+    }
+
+    .hint {
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      line-height: 1.35;
+    }
+
+    .btn-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.8rem;
+      padding: 7px 10px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface-alt);
+    }
+
+    .toggle-row label {
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    /* Center Stage */
+    .stage {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .stage-header {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: var(--surface-alt);
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #e0f2fe;
+      color: #0369a1;
+      border: 1px solid #bae6fd;
+    }
+
+    .status-pill.done {
+      background: #dcfce7;
+      color: #15803d;
+      border-color: #bbf7d0;
+    }
+
+    .status-pill.warn {
+      background: #fef3c7;
+      color: #b45309;
+      border-color: #fde68a;
+    }
+
+    .canvas-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background:
+        radial-gradient(#cbd5e1 1px, transparent 1px),
+        #f8fafc;
+      background-size: 20px 20px;
+      min-height: 460px;
+    }
+
+    canvas#simCanvas {
+      background: #ffffff;
+      border: 2px solid #94a3b8;
+      border-radius: 10px;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+      cursor: crosshair;
+      max-width: 100%;
+      display: block;
+    }
+
+    .playback-bar {
+      padding: 12px 14px;
+      border-top: 1px solid var(--border);
+      background: var(--surface-alt);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .playback-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .playback-buttons {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .scrubber-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+
+    /* Telemetry */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+
+    .kpi-card {
+      padding: 10px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+    }
+
+    .kpi-label {
+      font-size: 0.7rem;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .kpi-value {
+      font-size: 1.15rem;
+      font-weight: 800;
+      margin-top: 2px;
+      color: var(--text);
+    }
+
+    .progress-bar {
+      width: 100%;
+      height: 8px;
+      border-radius: 999px;
+      background: #e2e8f0;
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #2563eb, #16a34a);
+      transition: width 0.2s ease;
+    }
+
+    .legend {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 0.78rem;
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .swatch {
+      width: 14px;
+      height: 14px;
+      border-radius: 4px;
+      border: 1px solid rgba(15, 23, 42, 0.25);
+      flex-shrink: 0;
+    }
+
+    .robot-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 220px;
+      overflow-y: auto;
+    }
+
+    .robot-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 8px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 0.76rem;
+      background: var(--surface-alt);
+    }
+
+    .robot-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      display: inline-block;
+      margin-right: 6px;
+    }
+
+    .tag {
+      padding: 2px 6px;
+      border-radius: 999px;
+      font-size: 0.68rem;
+      font-weight: 700;
+    }
+
+    .tag-fwd {
+      background: #dbeafe;
+      color: #1d4ed8;
+    }
+
+    .tag-bck {
+      background: #fef3c7;
+      color: #b45309;
+    }
+
+    /* Guided Tour Overlay */
+    .tour-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 1000;
+      pointer-events: none;
+    }
+
+    .tour-overlay.hidden {
+      display: none;
+    }
+
+    .tour-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.55);
+      pointer-events: auto;
+    }
+
+    .tour-spotlight {
+      position: fixed;
+      border: 3px solid #38bdf8;
+      border-radius: 12px;
+      box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.58);
+      z-index: 1001;
+      transition: all 0.25s ease;
+      pointer-events: none;
+    }
+
+    .tour-card {
+      position: fixed;
+      z-index: 1002;
+      width: 340px;
+      max-width: calc(100vw - 24px);
+      background: #ffffff;
+      color: #0f172a;
+      border: 1px solid #cbd5e1;
+      border-radius: 14px;
+      padding: 16px;
+      box-shadow: 0 20px 50px rgba(15, 23, 42, 0.28);
+      pointer-events: auto;
+    }
+
+    .tour-step-badge {
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: var(--primary);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-bottom: 4px;
+    }
+
+    .tour-card h3 {
+      font-size: 1rem;
+      margin-bottom: 6px;
+    }
+
+    .tour-card p {
+      font-size: 0.84rem;
+      line-height: 1.45;
+      color: var(--text-muted);
+      margin-bottom: 12px;
+    }
+
+    .tour-actions {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #0f172a;
+      color: #f8fafc;
+      padding: 9px 16px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      box-shadow: 0 10px 25px rgba(15, 23, 42, 0.25);
+      z-index: 1200;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+    }
+
+    .toast.show {
+      opacity: 1;
+    }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.55);
+      z-index: 1100;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+
+    .modal-backdrop.hidden {
+      display: none;
+    }
+
+    .modal {
+      width: 560px;
+      max-width: 100%;
+      max-height: 85vh;
+      overflow-y: auto;
+      background: #fff;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      padding: 20px;
+      box-shadow: 0 24px 60px rgba(15, 23, 42, 0.28);
+    }
+
+    .modal h2 {
+      font-size: 1.1rem;
+      margin-bottom: 10px;
+    }
+
+    .modal p, .modal li {
+      font-size: 0.86rem;
+      color: var(--text-muted);
+      line-height: 1.5;
+      margin-bottom: 8px;
+    }
+
+    .modal ul {
+      padding-left: 18px;
+      margin-bottom: 12px;
+    }
+
+    /* Responsive */
+    @media (max-width: 1080px) {
+      .workspace,
+      .workspace.left-collapsed,
+      .workspace.right-collapsed,
+      .workspace.left-collapsed.right-collapsed {
+        grid-template-columns: 1fr;
+      }
+      .panel.collapsed .panel-body,
+      .panel.collapsed .panel-title {
+        display: block;
+      }
+      .panel.collapsed .panel-header {
+        justify-content: space-between;
+        padding: 11px 14px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-badge">SR</div>
+      <div>
+        <h1>Swarm Robotics Simulator</h1>
+        <p>Faculty-Guided Research · Symmetry Breaking &amp; Synchronous Grid Exploration</p>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <div class="mode-switch" id="modeSwitch" role="group" aria-label="View mode">
+        <button class="mode-btn active" data-mode="graph">Graph / Algorithm</button>
+        <button class="mode-btn" data-mode="cleaner">Real-Life: Cleaning Agents</button>
+      </div>
+      <button class="btn" id="tourBtn">Take Guided Tour</button>
+      <button class="btn" id="archBtn">Algorithm Info</button>
+      <button class="btn" id="exportBtn">Export state.json</button>
+    </div>
+  </header>
+
+  <main class="workspace" id="workspace">
+    <!-- Left Panel: Controls -->
+    <aside class="panel" id="leftPanel">
+      <div class="panel-header">
+        <span class="panel-title">Configuration</span>
+        <button class="icon-btn" id="collapseLeftBtn" title="Collapse/Expand Controls">◀</button>
+      </div>
+      <div class="panel-body">
+        <div class="field">
+          <div class="field-row">
+            <label for="rowsNum">Rows (cells)</label>
+            <input type="number" id="rowsNum" class="num-input" min="2" max="24" value="6" />
+          </div>
+          <input type="range" id="rowsRange" min="2" max="24" value="6" />
+        </div>
+
+        <div class="field">
+          <div class="field-row">
+            <label for="colsNum">Columns (cells)</label>
+            <input type="number" id="colsNum" class="num-input" min="2" max="24" value="6" />
+          </div>
+          <input type="range" id="colsRange" min="2" max="24" value="6" />
+        </div>
+
+        <div class="field">
+          <div class="field-row">
+            <label for="robotsNum">Robots (Swarm Size)</label>
+            <input type="number" id="robotsNum" class="num-input" min="2" max="30" value="4" />
+          </div>
+          <input type="range" id="robotsRange" min="2" max="30" value="4" />
+        </div>
+
+        <div class="field">
+          <div class="field-row">
+            <label for="blocksNum">Blocked Nodes</label>
+            <input type="number" id="blocksNum" class="num-input" min="0" max="120" value="5" />
+          </div>
+          <input type="range" id="blocksRange" min="0" max="120" value="5" />
+        </div>
+
+        <div class="toggle-row">
+          <label for="fastModeCheck">Fast Mode (skip heavy animations)</label>
+          <input type="checkbox" id="fastModeCheck" />
+        </div>
+
+        <div class="btn-stack">
+          <button class="btn btn-primary" id="generateBtn">1. Generate Initial Config</button>
+          <button class="btn btn-success" id="runBtn">2. Run Full Simulation</button>
+        </div>
+
+        <p class="hint">
+          Tip: Click any empty node on the canvas to toggle a blocked obstacle (BFS keeps the grid connected).
+        </p>
+      </div>
+    </aside>
+
+    <!-- Center Stage -->
+    <section class="stage">
+      <div class="stage-header">
+        <span class="status-pill" id="statusPill">Ready — Initial Asymmetric Config Loaded</span>
+        <span class="hint" id="gridMeta">Grid: 6×6 (49 nodes)</span>
+      </div>
+
+      <div class="canvas-wrap" id="canvasWrap">
+        <canvas id="simCanvas" width="620" height="620"></canvas>
+      </div>
+
+      <div class="playback-bar" id="playbackBar">
+        <div class="playback-controls">
+          <div class="playback-buttons">
+            <button class="btn btn-sm" id="resetBtn" title="Reset to Cycle 0">⏮ Reset</button>
+            <button class="btn btn-sm" id="prevBtn" title="Previous Cycle">◀ Prev</button>
+            <button class="btn btn-sm btn-primary" id="playBtn" title="Play / Pause">▶ Play</button>
+            <button class="btn btn-sm" id="nextBtn" title="Next Cycle">Next ▶</button>
+          </div>
+
+          <div style="display:flex; align-items:center; gap:8px; font-size:0.78rem; font-weight:600;">
+            <label for="speedSelect">Speed:</label>
+            <select id="speedSelect" class="num-input" style="width:auto; padding:4px 8px;">
+              <option value="700">0.5× (Slow)</option>
+              <option value="380" selected>1× (Normal)</option>
+              <option value="160">2× (Fast)</option>
+              <option value="55">4× (Turbo)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="scrubber-row">
+          <span id="cycleLabel">Cycle 0 / 0</span>
+          <input type="range" id="cycleScrubber" min="0" max="0" value="0" style="flex:1;" />
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Panel: Telemetry -->
+    <aside class="panel" id="rightPanel">
+      <div class="panel-header">
+        <span class="panel-title">Telemetry &amp; Legend</span>
+        <button class="icon-btn" id="collapseRightBtn" title="Collapse/Expand Telemetry">▶</button>
+      </div>
+      <div class="panel-body">
+        <div>
+          <div class="field-row" style="margin-bottom:5px;">
+            <span class="kpi-label">Coverage Progress</span>
+            <strong id="coveragePct" style="font-size:0.82rem;">0%</strong>
+          </div>
+          <div class="progress-bar">
+            <div class="progress-fill" id="progressFill"></div>
+          </div>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">Cycle</div>
+            <div class="kpi-value" id="kpiCycle">0</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Marked</div>
+            <div class="kpi-value" id="kpiMarked">0/0</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Forward (FWD)</div>
+            <div class="kpi-value" id="kpiFwd" style="color:var(--primary);">0</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Backtrack (BCK)</div>
+            <div class="kpi-value" id="kpiBck" style="color:var(--warning);">0</div>
+          </div>
+        </div>
+
+        <div>
+          <div class="kpi-label" style="margin-bottom:6px;">Legend</div>
+          <div class="legend" id="legendList"></div>
+        </div>
+
+        <div>
+          <div class="kpi-label" style="margin-bottom:6px;">Swarm Agents</div>
+          <div class="robot-list" id="robotList"></div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Guided Tour Overlay -->
+  <div class="tour-overlay hidden" id="tourOverlay">
+    <div class="tour-backdrop" id="tourBackdrop"></div>
+    <div class="tour-spotlight" id="tourSpotlight"></div>
+    <div class="tour-card" id="tourCard">
+      <div class="tour-step-badge" id="tourStepBadge">Step 1 of 6</div>
+      <h3 id="tourTitle">Title</h3>
+      <p id="tourBody">Description</p>
+      <div class="tour-actions">
+        <button class="btn btn-sm" id="tourSkipBtn">Skip Tour</button>
+        <div style="display:flex; gap:6px;">
+          <button class="btn btn-sm" id="tourPrevBtn">Back</button>
+          <button class="btn btn-sm btn-primary" id="tourNextBtn">Next</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Algorithm Modal -->
+  <div class="modal-backdrop hidden" id="archModal">
+    <div class="modal">
+      <h2>Algorithm &amp; Research Architecture</h2>
+      <p>
+        This interactive simulator mirrors the two-stage Python workflow developed under faculty guidance:
+      </p>
+      <ul>
+        <li><strong>Stage 1 — <code>blockednodes.py</code>:</strong> Generates an asymmetric robot placement (checking horizontal, vertical, and 180° rotational symmetry), places blocked obstacle nodes while verifying 4-connected graph connectivity via BFS, and assigns unique canonical ranks via 4-corner traversal string comparison.</li>
+        <li><strong>Stage 2 — <code>finalbacktrack.py</code>:</strong> Runs synchronous exploration cycles. Each robot evaluates Case 1, Case 2, and Case 3 forward moves; stuck robots enter BFS min-heap backtracking to claim unique nearest unmarked targets. Collisions are resolved deterministically (Forward beats Backtrack; higher rank wins ties).</li>
+        <li><strong>Real-Life Cleaning Mode:</strong> Visualizes the exact same algorithm as autonomous floor-cleaning robots sweeping uncleaned tiles while routing around furniture obstacles.</li>
+      </ul>
+      <div style="text-align:right; margin-top:12px;">
+        <button class="btn btn-primary" id="closeArchBtn">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const ROBOT_COLORS = [
+      "#2563eb", "#dc2626", "#16a34a", "#9333ea", "#ea580c",
+      "#0891b2", "#db2777", "#65a30d", "#4f46e5", "#0d9488",
+      "#b91c1c", "#ca8a04", "#0284c7", "#7c3aed", "#c2410c"
+    ];
+
+    const state = {
+      rows: 6,
+      cols: 6,
+      numRobots: 4,
+      numBlocks: 5,
+      mode: "graph", // "graph" | "cleaner"
+      blocked: new Set(),
+      initialRobots: [],
+      history: [],
+      currentCycle: 0,
+      playing: false,
+      timer: null,
+      fastMode: false,
+    };
+
+    // DOM refs
+    const workspace = document.getElementById("workspace");
+    const leftPanel = document.getElementById("leftPanel");
+    const rightPanel = document.getElementById("rightPanel");
+    const collapseLeftBtn = document.getElementById("collapseLeftBtn");
+    const collapseRightBtn = document.getElementById("collapseRightBtn");
+
+    const rowsNum = document.getElementById("rowsNum");
+    const rowsRange = document.getElementById("rowsRange");
+    const colsNum = document.getElementById("colsNum");
+    const colsRange = document.getElementById("colsRange");
+    const robotsNum = document.getElementById("robotsNum");
+    const robotsRange = document.getElementById("robotsRange");
+    const blocksNum = document.getElementById("blocksNum");
+    const blocksRange = document.getElementById("blocksRange");
+    const fastModeCheck = document.getElementById("fastModeCheck");
+
+    const generateBtn = document.getElementById("generateBtn");
+    const runBtn = document.getElementById("runBtn");
+    const resetBtn = document.getElementById("resetBtn");
+    const prevBtn = document.getElementById("prevBtn");
+    const playBtn = document.getElementById("playBtn");
+    const nextBtn = document.getElementById("nextBtn");
+    const speedSelect = document.getElementById("speedSelect");
+    const cycleScrubber = document.getElementById("cycleScrubber");
+    const cycleLabel = document.getElementById("cycleLabel");
+    const statusPill = document.getElementById("statusPill");
+    const gridMeta = document.getElementById("gridMeta");
+
+    const canvas = document.getElementById("simCanvas");
+    const ctx = canvas.getContext("2d");
+
+    const coveragePct = document.getElementById("coveragePct");
+    const progressFill = document.getElementById("progressFill");
+    const kpiCycle = document.getElementById("kpiCycle");
+    const kpiMarked = document.getElementById("kpiMarked");
+    const kpiFwd = document.getElementById("kpiFwd");
+    const kpiBck = document.getElementById("kpiBck");
+    const legendList = document.getElementById("legendList");
+    const robotList = document.getElementById("robotList");
+
+    const toastEl = document.getElementById("toast");
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.add("show");
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => toastEl.classList.remove("show"), 2600);
+    }
+
+    const keyOf = (x, y) => `${x},${y}`;
+    const parseKey = (k) => k.split(",").map(Number);
+
+    function clamp(val, min, max) {
+      return Math.max(min, Math.min(max, val));
+    }
+
+    function syncPair(numEl, rangeEl, onChange) {
+      const handler = (src) => {
+        const min = Number(numEl.min);
+        const max = Number(numEl.max);
+        let v = parseInt(src.value, 10);
+        if (Number.isNaN(v)) v = min;
+        v = clamp(v, min, max);
+        numEl.value = v;
+        rangeEl.value = v;
+        onChange(v);
+      };
+      numEl.addEventListener("change", () => handler(numEl));
+      rangeEl.addEventListener("input", () => handler(rangeEl));
+    }
+
+    syncPair(rowsNum, rowsRange, (v) => { state.rows = v; updateGridMeta(); });
+    syncPair(colsNum, colsRange, (v) => { state.cols = v; updateGridMeta(); });
+    syncPair(robotsNum, robotsRange, (v) => { state.numRobots = v; });
+    syncPair(blocksNum, blocksRange, (v) => { state.numBlocks = v; });
+    fastModeCheck.addEventListener("change", () => { state.fastMode = fastModeCheck.checked; });
+
+    function updateGridMeta() {
+      const total = (state.rows + 1) * (state.cols + 1);
+      gridMeta.textContent = `Grid: ${state.rows}×${state.cols} (${total} nodes)`;
+    }
+
+    // Collapsible panels
+    collapseLeftBtn.addEventListener("click", () => {
+      leftPanel.classList.toggle("collapsed");
+      workspace.classList.toggle("left-collapsed");
+      collapseLeftBtn.textContent = leftPanel.classList.contains("collapsed") ? "▶" : "◀";
+    });
+    collapseRightBtn.addEventListener("click", () => {
+      rightPanel.classList.toggle("collapsed");
+      workspace.classList.toggle("right-collapsed");
+      collapseRightBtn.textContent = rightPanel.classList.contains("collapsed") ? "◀" : "▶";
+    });
+
+    // Mode switch
+    document.querySelectorAll(".mode-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".mode-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.mode = btn.dataset.mode;
+        renderLegend();
+        drawCurrentFrame();
+      });
+    });
+
+    // ---------------- ALGORITHM: blockednodes.py ----------------
+    function getAllNodes(rows, cols) {
+      const nodes = [];
+      for (let i = 0; i <= rows; i++) {
+        for (let j = 0; j <= cols; j++) {
+          nodes.push([i, j]);
+        }
+      }
+      return nodes;
+    }
+
+    function isSymmetric(positions, rows, cols) {
+      const posSet = new Set(positions.map(([x, y]) => keyOf(x, y)));
+      let h = true, v = true, r = true;
+      for (const [x, y] of positions) {
+        if (!posSet.has(keyOf(rows - x, y))) h = false;
+        if (!posSet.has(keyOf(x, cols - y))) v = false;
+        if (!posSet.has(keyOf(rows - x, cols - y))) r = false;
+      }
+      return h || v || r;
+    }
+
+    function isConnected(rows, cols, blockedSet, startPos) {
+      const W = cols + 1;
+      const total = (rows + 1) * W;
+      const blockedCount = blockedSet.size;
+      const walkableCount = total - blockedCount;
+      if (walkableCount <= 0) return false;
+
+      const visited = new Uint8Array(total);
+      const [sx, sy] = startPos;
+      if (blockedSet.has(keyOf(sx, sy))) return false;
+
+      const queue = [sx * W + sy];
+      visited[sx * W + sy] = 1;
+      let seen = 1;
+      let head = 0;
+
+      while (head < queue.length) {
+        const idx = queue[head++];
+        const x = Math.floor(idx / W);
+        const y = idx % W;
+        const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+        for (const [dx, dy] of dirs) {
+          const nx = x + dx, ny = y + dy;
+          if (nx < 0 || nx > rows || ny < 0 || ny > cols) continue;
+          const nidx = nx * W + ny;
+          if (visited[nidx] || blockedSet.has(keyOf(nx, ny))) continue;
+          visited[nidx] = 1;
+          seen++;
+          queue.push(nidx);
+        }
+      }
+      return seen === walkableCount;
+    }
+
+    function computeRanks(rows, cols, robots) {
+      const posSet = new Set(robots.map((r) => keyOf(r.position[0], r.position[1])));
+      const robotMap = new Map(robots.map((r) => [keyOf(r.position[0], r.position[1]), r]));
+
+      const orders = [];
+      const o1 = [], o2 = [], o3 = [], o4 = [];
+      for (let x = 0; x <= rows; x++) {
+        for (let y = 0; y <= cols; y++) o1.push([x, y]);
+        for (let y = cols; y >= 0; y--) o2.push([x, y]);
+      }
+      for (let x = rows; x >= 0; x--) {
+        for (let y = 0; y <= cols; y++) o3.push([x, y]);
+        for (let y = cols; y >= 0; y--) o4.push([x, y]);
+      }
+      orders.push(o1, o2, o3, o4);
+
+      let bestString = "";
+      let bestOrder = o1;
+      for (const order of orders) {
+        const chars = order.map(([x, y]) => (posSet.has(keyOf(x, y)) ? "1" : "0"));
+        const s = chars.join("");
+        const rs = chars.reverse().join("");
+        if (s > bestString) {
+          bestString = s;
+          bestOrder = order;
+        }
+        if (rs > bestString) {
+          bestString = rs;
+          bestOrder = [...order].reverse();
+        }
+      }
+
+      let rank = 1;
+      for (const [x, y] of bestOrder) {
+        const r = robotMap.get(keyOf(x, y));
+        if (r) r.rank = rank++;
+      }
+    }
+
+    function sampleRandom(arr, k) {
+      const copy = [...arr];
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      return copy.slice(0, k);
+    }
+
+    function generateConfig() {
+      stopPlayback();
+      const totalNodes = (state.rows + 1) * (state.cols + 1);
+      const maxRobots = Math.min(30, totalNodes - 2);
+      if (state.numRobots > maxRobots) {
+        state.numRobots = Math.max(2, maxRobots);
+        robotsNum.value = state.numRobots;
+        robotsRange.value = state.numRobots;
+      }
+      const maxBlocks = Math.max(0, totalNodes - state.numRobots - 1);
+      if (state.numBlocks > maxBlocks) {
+        state.numBlocks = maxBlocks;
+        blocksNum.value = state.numBlocks;
+        blocksRange.value = state.numBlocks;
+      }
+
+      const nodes = getAllNodes(state.rows, state.cols);
+      const anchor = [0, 0];
+      const remaining = nodes.filter(([x, y]) => !(x === 0 && y === 0));
+
+      let positions = null;
+      for (let attempt = 0; attempt < 400; attempt++) {
+        const candidate = [anchor, ...sampleRandom(remaining, state.numRobots - 1)];
+        if (!isSymmetric(candidate, state.rows, state.cols)) {
+          positions = candidate;
+          break;
+        }
+      }
+      if (!positions) {
+        positions = [anchor, ...sampleRandom(remaining, state.numRobots - 1)];
+      }
+
+      const robots = positions.map((pos, i) => ({
+        id: i + 1,
+        position: [...pos],
+        rank: 0,
+        color: ROBOT_COLORS[i % ROBOT_COLORS.length],
+        mode: "FWD",
+      }));
+      computeRanks(state.rows, state.cols, robots);
+
+      const robotKeySet = new Set(robots.map((r) => keyOf(r.position[0], r.position[1])));
+      const avail = nodes.filter(([x, y]) => !robotKeySet.has(keyOf(x, y)));
+
+      let blockedSet = new Set();
+      if (state.numBlocks > 0) {
+        for (let attempt = 0; attempt < 350; attempt++) {
+          const picked = sampleRandom(avail, state.numBlocks);
+          const testSet = new Set(picked.map(([x, y]) => keyOf(x, y)));
+          if (isConnected(state.rows, state.cols, testSet, robots[0].position)) {
+            blockedSet = testSet;
+            break;
+          }
+        }
+      }
+
+      state.blocked = blockedSet;
+      state.initialRobots = robots;
+      const marked = new Map();
+      robots.forEach((r) => marked.set(keyOf(r.position[0], r.position[1]), r.rank));
+
+      state.history = [{
+        cycle: 0,
+        robots: robots.map((r) => ({ ...r, position: [...r.position] })),
+        marked: new Map(marked),
+      }];
+      state.currentCycle = 0;
+      updateScrubber();
+      updateStatus(`Ready — Asymmetric placement with ${blockedSet.size} connected obstacles`, "");
+      updateGridMeta();
+      renderLegend();
+      drawCurrentFrame();
+    }
+
+    // ---------------- ALGORITHM: finalbacktrack.py ----------------
+    function getNeighbors(pos, rows, cols, blockedSet) {
+      const [x, y] = pos;
+      const out = [];
+      const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+      for (const [dx, dy] of dirs) {
+        const nx = x + dx, ny = y + dy;
+        if (nx >= 0 && nx <= rows && ny >= 0 && ny <= cols && !blockedSet.has(keyOf(nx, ny))) {
+          out.push([nx, ny]);
+        }
+      }
+      return out;
+    }
+
+    function runFullSimulation() {
+      stopPlayback();
+      const totalNodes = (state.rows + 1) * (state.cols + 1);
+      if (totalNodes > 360 && !state.fastMode) {
+        const ok = confirm(`Large grid (${state.rows}×${state.cols}, ${totalNodes} nodes). Continue simulation? Tip: Enable Fast Mode for instant playback.`);
+        if (!ok) return;
+      }
+
+      const rows = state.rows, cols = state.cols;
+      const blockedSet = new Set(state.blocked);
+      const explorableCount = totalNodes - blockedSet.size;
+
+      let robots = state.initialRobots.map((r) => ({ ...r, position: [...r.position], mode: "FWD" }));
+      const marked = new Map();
+      robots.forEach((r) => marked.set(keyOf(r.position[0], r.position[1]), r.rank));
+
+      const history = [{
+        cycle: 0,
+        robots: robots.map((r) => ({ ...r, position: [...r.position] })),
+        marked: new Map(marked),
+      }];
+
+      const maxCycles = Math.max(400, explorableCount * 4);
+      let cycle = 0;
+
+      while (cycle < maxCycles) {
+        if (marked.size >= explorableCount) break;
+        cycle++;
+
+        // Step 1: mark current positions
+        for (const r of robots) {
+          const k = keyOf(r.position[0], r.position[1]);
+          if (!marked.has(k)) marked.set(k, r.rank);
+        }
+
+        const occMap = new Map(robots.map((r) => [keyOf(r.position[0], r.position[1]), r]));
+
+        // Step 2: forward phase
+        const forwardRes = new Map();
+        const moving = [];
+        const stuck = [];
+
+        for (const r of robots) {
+          const u = r.position;
+          const uKey = keyOf(u[0], u[1]);
+          const neighbors = getNeighbors(u, rows, cols, blockedSet);
+          const c1 = [], c2 = [], c3 = [];
+
+          for (const w of neighbors) {
+            const wk = keyOf(w[0], w[1]);
+            if (marked.has(wk)) continue;
+            const wNeighbors = getNeighbors(w, rows, cols, blockedSet).filter(([x, y]) => keyOf(x, y) !== uKey);
+            let hasOcc = false, hasFreeMarked = false;
+            for (const wn of wNeighbors) {
+              const wnk = keyOf(wn[0], wn[1]);
+              if (occMap.has(wnk) || blockedSet.has(wnk)) hasOcc = true;
+              if (!occMap.has(wnk) && !blockedSet.has(wnk) && marked.has(wnk)) hasFreeMarked = true;
+            }
+            if (!hasOcc && !hasFreeMarked) c1.push(w);
+            else if (hasOcc) c2.push(w);
+            else if (hasFreeMarked) c3.push(w);
+          }
+
+          let next = u;
+          if (c1.length > 0) {
+            next = c1[Math.floor(Math.random() * c1.length)];
+          } else if (c2.length > 0) {
+            for (const w1 of c2) {
+              const w1N = getNeighbors(w1, rows, cols, blockedSet).filter(([x, y]) => keyOf(x, y) !== uKey);
+              let maxR = -1;
+              for (const wn of w1N) {
+                const nr = occMap.get(keyOf(wn[0], wn[1]));
+                if (nr && nr.rank > maxR) maxR = nr.rank;
+              }
+              if (maxR === -1 || r.rank > maxR) {
+                next = w1;
+                break;
+              }
+            }
+          } else if (c3.length > 0) {
+            for (const w1 of c3) {
+              const w1N = getNeighbors(w1, rows, cols, blockedSet).filter(([x, y]) => keyOf(x, y) !== uKey);
+              let maxM = -1;
+              for (const wn of w1N) {
+                const wnk = keyOf(wn[0], wn[1]);
+                if (!occMap.has(wnk) && !blockedSet.has(wnk) && marked.has(wnk)) {
+                  if (marked.get(wnk) > maxM) maxM = marked.get(wnk);
+                }
+              }
+              if (maxM === -1 || r.rank >= maxM) {
+                next = w1;
+                break;
+              }
+            }
+          }
+
+          forwardRes.set(r.id, next);
+          if (next[0] === u[0] && next[1] === u[1]) {
+            r.mode = "BCK";
+            stuck.push(r);
+          } else {
+            r.mode = "FWD";
+            moving.push(r);
+          }
+        }
+
+        // Step 3: BFS backtrack for stuck robots
+        const backtrackNext = new Map();
+        const backtrackDist = new Map();
+        const claimed = new Set();
+
+        const sortedStuck = [...stuck].sort((a, b) => b.rank - a.rank);
+        for (const r of sortedStuck) {
+          const otherOcc = new Set(robots.filter((o) => o.id !== r.id).map((o) => keyOf(o.position[0], o.position[1])));
+          const visited = new Set([keyOf(r.position[0], r.position[1])]);
+          const q = [[r.position, 0, null]];
+          let head = 0;
+          let found = false;
+
+          while (head < q.length) {
+            const [curr, dist, firstStep] = q[head++];
+            const ck = keyOf(curr[0], curr[1]);
+            if (dist > 0 && !marked.has(ck) && !claimed.has(ck)) {
+              claimed.add(ck);
+              backtrackNext.set(r.id, firstStep || curr);
+              backtrackDist.set(r.id, dist);
+              found = true;
+              break;
+            }
+            for (const n of getNeighbors(curr, rows, cols, blockedSet)) {
+              const nk = keyOf(n[0], n[1]);
+              if (visited.has(nk)) continue;
+              visited.add(nk);
+              if (otherOcc.has(nk)) continue;
+              q.push([n, dist + 1, firstStep || n]);
+            }
+          }
+          if (!found) {
+            backtrackNext.set(r.id, r.position);
+            backtrackDist.set(r.id, 999999);
+          }
+        }
+
+        // Step 4: intended + collision resolution
+        const intended = new Map();
+        const fwdIds = new Set(moving.map((r) => r.id));
+        const rankMap = new Map(robots.map((r) => [r.id, r.rank]));
+
+        for (const r of moving) intended.set(r.id, forwardRes.get(r.id));
+        for (const r of stuck) intended.set(r.id, backtrackNext.get(r.id));
+
+        const targetMap = new Map();
+        for (const r of robots) {
+          const t = intended.get(r.id);
+          if (t[0] !== r.position[0] || t[1] !== r.position[1]) {
+            const tk = keyOf(t[0], t[1]);
+            if (!targetMap.has(tk)) targetMap.set(tk, []);
+            targetMap.get(tk).push(r.id);
+          }
+        }
+
+        const blockedMoves = new Set();
+        for (const contenders of targetMap.values()) {
+          if (contenders.length <= 1) continue;
+          const fwd = contenders.filter((id) => fwdIds.has(id));
+          const bck = contenders.filter((id) => !fwdIds.has(id));
+          if (fwd.length > 0) {
+            bck.forEach((id) => blockedMoves.add(id));
+            if (fwd.length > 1) {
+              fwd.sort((a, b) => rankMap.get(b) - rankMap.get(a));
+              fwd.slice(1).forEach((id) => blockedMoves.add(id));
+            }
+          } else {
+            bck.sort((a, b) => (backtrackDist.get(a) - backtrackDist.get(b)) || (rankMap.get(b) - rankMap.get(a)));
+            bck.slice(1).forEach((id) => blockedMoves.add(id));
+          }
+        }
+
+        // Step 5: apply moves
+        for (const r of robots) {
+          if (!blockedMoves.has(r.id)) {
+            r.position = [...intended.get(r.id)];
+          }
+        }
+
+        history.push({
+          cycle,
+          robots: robots.map((r) => ({ ...r, position: [...r.position] })),
+          marked: new Map(marked),
+        });
+      }
+
+      // Ensure final positions are marked in the last snapshot
+      const last = history[history.length - 1];
+      last.robots.forEach((r) => {
+        const k = keyOf(r.position[0], r.position[1]);
+        if (!last.marked.has(k)) last.marked.set(k, r.rank);
+      });
+
+      state.history = history;
+      state.currentCycle = 0;
+      updateScrubber();
+      const completed = last.marked.size >= explorableCount;
+      updateStatus(
+        completed
+          ? `Completed! Explored ${last.marked.size}/${explorableCount} nodes in ${cycle} cycles.`
+          : `Stopped at cycle ${cycle} (${last.marked.size}/${explorableCount} nodes).`,
+        completed ? "done" : "warn"
+      );
+      showToast(completed ? `Simulation complete in ${cycle} cycles` : `Stopped at ${cycle} cycles`);
+      drawCurrentFrame();
+      startPlayback();
+    }
+
+    // ---------------- CANVAS RENDERING ----------------
+    function getLayout() {
+      const pad = Math.max(24, Math.min(44, 620 / Math.max(state.rows, state.cols, 6)));
+      const cellW = (canvas.width - pad * 2) / state.cols;
+      const cellH = (canvas.height - pad * 2) / state.rows;
+      return { pad, cellW, cellH, step: Math.min(cellW, cellH) };
+    }
+
+    function drawCurrentFrame() {
+      const frame = state.history[state.currentCycle];
+      if (!frame) return;
+
+      const { rows, cols } = state;
+      const { pad, cellW, cellH, step } = getLayout();
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Background tint for cleaner mode
+      if (state.mode === "cleaner") {
+        ctx.fillStyle = "#e2e8f0";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        for (let i = 0; i <= rows; i++) {
+          for (let j = 0; j <= cols; j++) {
+            const cx = pad + j * cellW;
+            const cy = pad + i * cellH;
+            const isClean = frame.marked.has(keyOf(i, j));
+            const isBlk = state.blocked.has(keyOf(i, j));
+            if (isBlk) continue;
+            ctx.fillStyle = isClean ? "#dcfce7" : "#f1f5f9";
+            ctx.fillRect(cx - cellW * 0.44, cy - cellH * 0.44, cellW * 0.88, cellH * 0.88);
+          }
+        }
+      }
+
+      // Grid lines
+      ctx.strokeStyle = state.mode === "cleaner" ? "#cbd5e1" : "#94a3b8";
+      ctx.lineWidth = state.rows > 14 ? 1 : 1.5;
+      for (let i = 0; i <= rows; i++) {
+        const y = pad + i * cellH;
+        ctx.beginPath();
+        ctx.moveTo(pad, y);
+        ctx.lineTo(pad + cols * cellW, y);
+        ctx.stroke();
+      }
+      for (let j = 0; j <= cols; j++) {
+        const x = pad + j * cellW;
+        ctx.beginPath();
+        ctx.moveTo(x, pad);
+        ctx.lineTo(x, pad + rows * cellH);
+        ctx.stroke();
+      }
+
+      // Nodes (blocked or marked)
+      for (let i = 0; i <= rows; i++) {
+        for (let j = 0; j <= cols; j++) {
+          const x = pad + j * cellW;
+          const y = pad + i * cellH;
+          const k = keyOf(i, j);
+
+          if (state.blocked.has(k)) {
+            const s = Math.max(8, step * 0.48);
+            ctx.fillStyle = state.mode === "cleaner" ? "#78350f" : "#1e293b";
+            ctx.strokeStyle = "#0f172a";
+            ctx.lineWidth = 1.5;
+            ctx.fillRect(x - s / 2, y - s / 2, s, s);
+            ctx.strokeRect(x - s / 2, y - s / 2, s, s);
+          } else if (frame.marked.has(k) && state.mode === "graph") {
+            const r = Math.max(6, step * 0.24);
+            ctx.fillStyle = "#dbeafe";
+            ctx.strokeStyle = "#2563eb";
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.arc(x, y, r, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+
+            if (step >= 26) {
+              ctx.fillStyle = "#1e3a8a";
+              ctx.font = `bold ${Math.max(8, Math.floor(step * 0.22))}px sans-serif`;
+              ctx.textAlign = "center";
+              ctx.textBaseline = "middle";
+              ctx.fillText(String(frame.marked.get(k)), x, y);
+            }
+          }
+        }
+      }
+
+      // Robots
+      for (const r of frame.robots) {
+        const x = pad + r.position[1] * cellW;
+        const y = pad + r.position[0] * cellH;
+        const rad = Math.max(7, step * (state.mode === "cleaner" ? 0.34 : 0.3));
+
+        ctx.save();
+        ctx.fillStyle = r.color;
+        ctx.strokeStyle = r.mode === "BCK" ? "#f59e0b" : "#0f172a";
+        ctx.lineWidth = r.mode === "BCK" ? 3 : 2;
+        ctx.beginPath();
+        ctx.arc(x, y, rad, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Robot rank/id label
+        if (step >= 20) {
+          ctx.fillStyle = "#ffffff";
+          ctx.font = `bold ${Math.max(9, Math.floor(rad * 0.85))}px sans-serif`;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(`R${r.rank}`, x, y);
+        }
+        ctx.restore();
+      }
+
+      // Update Telemetry
+      const totalExplorable = (rows + 1) * (cols + 1) - state.blocked.size;
+      const markedCount = frame.marked.size;
+      const pct = totalExplorable > 0 ? Math.min(100, Math.round((markedCount / totalExplorable) * 100)) : 0;
+
+      coveragePct.textContent = `${pct}%`;
+      progressFill.style.width = `${pct}%`;
+      kpiCycle.textContent = frame.cycle;
+      kpiMarked.textContent = `${markedCount}/${totalExplorable}`;
+      kpiFwd.textContent = frame.robots.filter((r) => r.mode === "FWD").length;
+      kpiBck.textContent = frame.robots.filter((r) => r.mode === "BCK").length;
+
+      cycleLabel.textContent = `Cycle ${frame.cycle} / ${state.history.length - 1}`;
+      cycleScrubber.value = state.currentCycle;
+
+      robotList.replaceChildren();
+      [...frame.robots].sort((a, b) => a.rank - b.rank).forEach((r) => {
+        const row = document.createElement("div");
+        row.className = "robot-row";
+        row.innerHTML = `
+          <span><span class="robot-dot" style="background:${r.color}"></span><strong>R${r.rank}</strong> (${r.position[0]}, ${r.position[1]})</span>
+          <span class="tag ${r.mode === "FWD" ? "tag-fwd" : "tag-bck"}">${r.mode}</span>
+        `;
+        robotList.appendChild(row);
+      });
+    }
+
+    function renderLegend() {
+      const items = state.mode === "cleaner"
+        ? [
+            { color: "#dcfce7", label: "Cleaned Floor Tile" },
+            { color: "#f1f5f9", label: "Uncleaned Tile" },
+            { color: "#78350f", label: "Furniture / Obstacle" },
+            { color: "#2563eb", label: "Cleaning Agent (R#)" },
+          ]
+        : [
+            { color: "#dbeafe", label: "Marked / Visited Node" },
+            { color: "#ffffff", label: "Unvisited Node" },
+            { color: "#1e293b", label: "Blocked Node (BFS-Safe)" },
+            { color: "#2563eb", label: "Robot Agent (Rank)" },
+          ];
+      legendList.replaceChildren();
+      items.forEach((it) => {
+        const div = document.createElement("div");
+        div.className = "legend-item";
+        div.innerHTML = `<span class="swatch" style="background:${it.color}"></span><span>${it.label}</span>`;
+        legendList.appendChild(div);
+      });
+    }
+
+    // Toggle blocked node on click
+    canvas.addEventListener("click", (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const scaleX = canvas.width / rect.width;
+      const scaleY = canvas.height / rect.height;
+      const mx = (e.clientX - rect.left) * scaleX;
+      const my = (e.clientY - rect.top) * scaleY;
+      const { pad, cellW, cellH } = getLayout();
+
+      const j = Math.round((mx - pad) / cellW);
+      const i = Math.round((my - pad) / cellH);
+      if (i < 0 || i > state.rows || j < 0 || j > state.cols) return;
+
+      const k = keyOf(i, j);
+      const robotOccupied = state.initialRobots.some((r) => r.position[0] === i && r.position[1] === j);
+      if (robotOccupied) {
+        showToast("Cannot block a node occupied by a robot.");
+        return;
+      }
+
+      const nextSet = new Set(state.blocked);
+      if (nextSet.has(k)) {
+        nextSet.delete(k);
+      } else {
+        nextSet.add(k);
+        if (!isConnected(state.rows, state.cols, nextSet, state.initialRobots[0].position)) {
+          showToast("Blocking this node disconnects the grid!");
+          return;
+        }
+      }
+
+      stopPlayback();
+      state.blocked = nextSet;
+      state.numBlocks = nextSet.size;
+      blocksNum.value = state.numBlocks;
+      blocksRange.value = Math.min(120, state.numBlocks);
+
+      const marked = new Map();
+      state.initialRobots.forEach((r) => marked.set(keyOf(r.position[0], r.position[1]), r.rank));
+      state.history = [{
+        cycle: 0,
+        robots: state.initialRobots.map((r) => ({ ...r, position: [...r.position] })),
+        marked,
+      }];
+      state.currentCycle = 0;
+      updateScrubber();
+      drawCurrentFrame();
+    });
+
+    // Playback controls
+    function updateScrubber() {
+      cycleScrubber.max = Math.max(0, state.history.length - 1);
+      cycleScrubber.value = state.currentCycle;
+    }
+
+    function updateStatus(text, type) {
+      statusPill.textContent = text;
+      statusPill.className = "status-pill" + (type ? " " + type : "");
+    }
+
+    function startPlayback() {
+      if (state.history.length <= 1) return;
+      state.playing = true;
+      playBtn.textContent = "⏸ Pause";
+      clearInterval(state.timer);
+      const delay = state.fastMode ? 40 : Number(speedSelect.value);
+      state.timer = setInterval(() => {
+        if (state.currentCycle < state.history.length - 1) {
+          state.currentCycle++;
+          drawCurrentFrame();
+        } else {
+          stopPlayback();
+        }
+      }, delay);
+    }
+
+    function stopPlayback() {
+      state.playing = false;
+      playBtn.textContent = "▶ Play";
+      clearInterval(state.timer);
+    }
+
+    playBtn.addEventListener("click", () => (state.playing ? stopPlayback() : startPlayback()));
+    resetBtn.addEventListener("click", () => { stopPlayback(); state.currentCycle = 0; drawCurrentFrame(); });
+    prevBtn.addEventListener("click", () => { stopPlayback(); if (state.currentCycle > 0) { state.currentCycle--; drawCurrentFrame(); } });
+    nextBtn.addEventListener("click", () => { stopPlayback(); if (state.currentCycle < state.history.length - 1) { state.currentCycle++; drawCurrentFrame(); } });
+    cycleScrubber.addEventListener("input", () => { stopPlayback(); state.currentCycle = Number(cycleScrubber.value); drawCurrentFrame(); });
+    speedSelect.addEventListener("change", () => { if (state.playing) startPlayback(); });
+
+    generateBtn.addEventListener("click", generateConfig);
+    runBtn.addEventListener("click", runFullSimulation);
+
+    // Export state.json
+    document.getElementById("exportBtn").addEventListener("click", () => {
+      const data = {
+        rows: state.rows,
+        cols: state.cols,
+        blocked_nodes: [...state.blocked].map(parseKey),
+        robots: state.initialRobots.map((r) => ({ id: r.id, position: r.position, rank: r.rank })),
+      };
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "state.json";
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast("Exported state.json");
+    });
+
+    // Modal
+    const archModal = document.getElementById("archModal");
+    document.getElementById("archBtn").addEventListener("click", () => archModal.classList.remove("hidden"));
+    document.getElementById("closeArchBtn").addEventListener("click", () => archModal.classList.add("hidden"));
+    archModal.addEventListener("click", (e) => { if (e.target === archModal) archModal.classList.add("hidden"); });
+
+    // Guided Tour
+    const tourSteps = [
+      { target: "#leftPanel", title: "1. Configure Grid & Swarm", body: "Set grid dimensions (up to 24×24), number of robots (up to 30), and blocked nodes (up to 120). Toggle Fast Mode for large grids." },
+      { target: "#generateBtn", title: "2. Generate Initial Config", body: "Places robots asymmetrically, enforces BFS-connected obstacles, and computes canonical ranks (R1, R2, ...)." },
+      { target: "#runBtn", title: "3. Run Full Simulation", body: "Executes the synchronous forward + BFS backtrack exploration algorithm and automatically starts playback." },
+      { target: "#canvasWrap", title: "4. Interactive Canvas", body: "Click any empty node on the grid to add or remove a blocked obstacle. The simulator prevents moves that disconnect the graph." },
+      { target: "#modeSwitch", title: "5. Real-Life Cleaning Mode", body: "Switch between the research Graph / Algorithm view and Real-Life Autonomous Floor Cleaning Agents." },
+      { target: "#rightPanel", title: "6. Live Telemetry & Legend", body: "Track coverage percentage, active cycle, forward vs. backtrack robot counts, and each agent's live coordinates." },
+    ];
+    let tourIndex = 0;
+    const tourOverlay = document.getElementById("tourOverlay");
+    const tourSpotlight = document.getElementById("tourSpotlight");
+    const tourCard = document.getElementById("tourCard");
+
+    function showTourStep(idx) {
+      const step = tourSteps[idx];
+      const el = document.querySelector(step.target);
+      if (!el) return;
+
+      // Auto-expand collapsed side panels during tour
+      if (step.target === "#leftPanel" && leftPanel.classList.contains("collapsed")) collapseLeftBtn.click();
+      if (step.target === "#rightPanel" && rightPanel.classList.contains("collapsed")) collapseRightBtn.click();
+
+      const r = el.getBoundingClientRect();
+      const pad = 6;
+      tourSpotlight.style.top = `${Math.max(4, r.top - pad)}px`;
+      tourSpotlight.style.left = `${Math.max(4, r.left - pad)}px`;
+      tourSpotlight.style.width = `${Math.min(window.innerWidth - 8, r.width + pad * 2)}px`;
+      tourSpotlight.style.height = `${Math.min(window.innerHeight - 8, r.height + pad * 2)}px`;
+
+      document.getElementById("tourStepBadge").textContent = `Step ${idx + 1} of ${tourSteps.length}`;
+      document.getElementById("tourTitle").textContent = step.title;
+      document.getElementById("tourBody").textContent = step.body;
+      document.getElementById("tourPrevBtn").disabled = idx === 0;
+      document.getElementById("tourNextBtn").textContent = idx === tourSteps.length - 1 ? "Finish" : "Next";
+
+      const cardW = 340;
+      let left = r.left + r.width / 2 - cardW / 2;
+      left = clamp(left, 12, window.innerWidth - cardW - 12);
+      let top = r.bottom + 14;
+      if (top + 180 > window.innerHeight) {
+        top = Math.max(12, r.top - 180);
+      }
+      tourCard.style.left = `${left}px`;
+      tourCard.style.top = `${top}px`;
+    }
+
+    function openTour() {
+      tourIndex = 0;
+      tourOverlay.classList.remove("hidden");
+      showTourStep(tourIndex);
+    }
+
+    function closeTour() {
+      tourOverlay.classList.add("hidden");
+    }
+
+    document.getElementById("tourBtn").addEventListener("click", openTour);
+    document.getElementById("tourSkipBtn").addEventListener("click", closeTour);
+    document.getElementById("tourBackdrop").addEventListener("click", closeTour);
+    document.getElementById("tourPrevBtn").addEventListener("click", () => {
+      if (tourIndex > 0) { tourIndex--; showTourStep(tourIndex); }
+    });
+    document.getElementById("tourNextBtn").addEventListener("click", () => {
+      if (tourIndex < tourSteps.length - 1) { tourIndex++; showTourStep(tourIndex); }
+      else closeTour();
+    });
+    window.addEventListener("keydown", (e) => {
+      if (tourOverlay.classList.contains("hidden")) return;
+      if (e.key === "Escape") closeTour();
+      if (e.key === "ArrowRight") document.getElementById("tourNextBtn").click();
+      if (e.key === "ArrowLeft") document.getElementById("tourPrevBtn").click();
+    });
+
+    // Boot
+    renderLegend();
+    generateConfig();
+  </script>
+</body>
+</html>
