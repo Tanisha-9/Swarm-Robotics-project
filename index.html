@@ -879,8 +879,8 @@
         This interactive simulator mirrors the two-stage Python workflow developed under faculty guidance:
       </p>
       <ul>
-        <li><strong>Stage 1 — <code>blockednodes.py</code>:</strong> Generates an asymmetric robot placement (checking horizontal, vertical, and 180° rotational symmetry), places blocked obstacle nodes while verifying 4-connected graph connectivity via BFS, and assigns unique canonical ranks via 4-corner traversal string comparison.</li>
-        <li><strong>Stage 2 — <code>finalbacktrack.py</code>:</strong> Runs synchronous exploration cycles. Each robot evaluates Case 1, Case 2, and Case 3 forward moves; stuck robots enter BFS min-heap backtracking to claim unique nearest unmarked targets. Collisions are resolved deterministically (Forward beats Backtrack; higher rank wins ties).</li>
+        <li><strong>Stage 1 — <code>initial_config.py</code>:</strong> Generates an asymmetric robot placement (checking horizontal, vertical, and 180° rotational symmetry), places blocked obstacle nodes while verifying 4-connected graph connectivity via BFS, and assigns unique canonical ranks via 4-corner traversal string comparison.</li>
+        <li><strong>Stage 2 — <code>movement.py</code>:</strong> Runs synchronous exploration cycles. Each robot evaluates Case 1, Case 2, and Case 3 forward moves; stuck robots enter BFS min-heap backtracking to claim unique nearest unmarked targets. Collisions are resolved deterministically (the higher rank always wins).</li>
         <li><strong>Real-Life Cleaning Mode:</strong> Visualizes the exact same algorithm as autonomous floor-cleaning robots sweeping uncleaned tiles while routing around furniture obstacles.</li>
       </ul>
       <div style="text-align:right; margin-top:12px;">
@@ -1018,7 +1018,7 @@
       });
     });
 
-    // ---------------- ALGORITHM: blockednodes.py ----------------
+    // ---------------- ALGORITHM: initial_config.py ----------------
     function getAllNodes(rows, cols) {
       const nodes = [];
       for (let i = 0; i <= rows; i++) {
@@ -1131,7 +1131,7 @@
         robotsNum.value = state.numRobots;
         robotsRange.value = state.numRobots;
       }
-      const maxBlocks = Math.max(0, totalNodes - state.numRobots - 1);
+      const maxBlocks = Math.max(0, totalNodes - state.numRobots);
       if (state.numBlocks > maxBlocks) {
         state.numBlocks = maxBlocks;
         blocksNum.value = state.numBlocks;
@@ -1143,7 +1143,7 @@
       const remaining = nodes.filter(([x, y]) => !(x === 0 && y === 0));
 
       let positions = null;
-      for (let attempt = 0; attempt < 400; attempt++) {
+      for (let attempt = 0; attempt < 500; attempt++) {
         const candidate = [anchor, ...sampleRandom(remaining, state.numRobots - 1)];
         if (!isSymmetric(candidate, state.rows, state.cols)) {
           positions = candidate;
@@ -1151,7 +1151,8 @@
         }
       }
       if (!positions) {
-        positions = [anchor, ...sampleRandom(remaining, state.numRobots - 1)];
+        showToast("Failed to find asymmetric placement");
+        return;
       }
 
       const robots = positions.map((pos, i) => ({
@@ -1162,13 +1163,14 @@
         mode: "FWD",
       }));
       computeRanks(state.rows, state.cols, robots);
+      robots.forEach((r) => { r.id = r.rank; });
 
       const robotKeySet = new Set(robots.map((r) => keyOf(r.position[0], r.position[1])));
       const avail = nodes.filter(([x, y]) => !robotKeySet.has(keyOf(x, y)));
 
       let blockedSet = new Set();
       if (state.numBlocks > 0) {
-        for (let attempt = 0; attempt < 350; attempt++) {
+        for (let attempt = 0; attempt < 500; attempt++) {
           const picked = sampleRandom(avail, state.numBlocks);
           const testSet = new Set(picked.map(([x, y]) => keyOf(x, y)));
           if (isConnected(state.rows, state.cols, testSet, robots[0].position)) {
@@ -1176,6 +1178,11 @@
             break;
           }
         }
+      }
+
+      if (state.numBlocks > 0 && blockedSet.size === 0) {
+        showToast("Failed to find valid block placement");
+        return;
       }
 
       state.blocked = blockedSet;
@@ -1196,7 +1203,7 @@
       drawCurrentFrame();
     }
 
-    // ---------------- ALGORITHM: finalbacktrack.py ----------------
+    // ---------------- ALGORITHM: movement.py ----------------
     function getNeighbors(pos, rows, cols, blockedSet) {
       const [x, y] = pos;
       const out = [];
@@ -1212,211 +1219,111 @@
 
     function runFullSimulation() {
       stopPlayback();
-      const totalNodes = (state.rows + 1) * (state.cols + 1);
-      if (totalNodes > 360 && !state.fastMode) {
-        const ok = confirm(`Large grid (${state.rows}×${state.cols}, ${totalNodes} nodes). Continue simulation? Tip: Enable Fast Mode for instant playback.`);
-        if (!ok) return;
+      const { rows, cols } = state;
+      const blocked = new Set(state.blocked);
+      const explorable = (rows + 1) * (cols + 1) - blocked.size;
+      const nb = (p) => getNeighbors(p, rows, cols, blocked);
+      const key = (p) => keyOf(p[0], p[1]);
+      const same = (a, b) => a[0] === b[0] && a[1] === b[1];
+      const pick = (a) => a[Math.floor(Math.random() * a.length)];
+
+      const robots = state.initialRobots.map((r) => ({ ...r, position: [...r.position], mode: "FWD" }));
+      const marked = new Map(robots.map((r) => [key(r.position), r.rank]));
+      const snap = (cycle) => ({ cycle, robots: robots.map((r) => ({ ...r, position: [...r.position] })), marked: new Map(marked) });
+      const history = [snap(0)];
+      const done = new Set();
+      const at = (p) => robots.find((r) => same(r.position, p));
+
+      function forward(robot) {
+        const u = robot.position, cases = [[], [], []];
+        for (const w of nb(u)) {
+          const around = nb(w).filter((n) => !same(n, u));
+          if (around.some((n) => (at(n) && at(n).rank > robot.rank) || marked.get(key(n)) > robot.rank)) continue;
+          if (marked.has(key(w))) continue;
+          const occupied = around.some((n) => at(n));
+          const freeMarked = around.some((n) => !at(n) && marked.has(key(n)));
+          cases[occupied ? 1 : freeMarked ? 2 : 0].push(w);
+        }
+        const best = cases.find((c) => c.length);
+        return best ? pick(best) : u;
       }
 
-      const rows = state.rows, cols = state.cols;
-      const blockedSet = new Set(state.blocked);
-      const explorableCount = totalNodes - blockedSet.size;
+      function backtrack(stuck) {
+        const options = new Map();
+        for (const robot of stuck) {
+          const found = [], seen = new Set([key(robot.position)]);
+          const q = [[robot.position, 0, null]];
+          for (let h = 0; h < q.length; h++) {
+            const [cur, dist, first] = q[h];
+            if (!same(cur, robot.position) && !marked.has(key(cur))) {
+              const top = Math.max(0, ...nb(cur).map((n) => Math.max(marked.get(key(n)) || 0, at(n) ? at(n).rank : 0)));
+              if (robot.rank >= top) found.push({ dist, target: key(cur), step: first });
+              continue;
+            }
+            for (const n of nb(cur)) {
+              const k = key(n);
+              if (seen.has(k)) continue;
+              seen.add(k);
+              if (at(n) || (marked.has(k) && marked.get(k) !== robot.rank)) continue;
+              q.push([n, dist + 1, first || n]);
+            }
+          }
+          options.set(robot.id, found);
+        }
+        const claimed = new Set(), steps = new Map(), pointer = new Map();
+        const heap = stuck.filter((r) => options.get(r.id).length).map((r) => ({ r, ...options.get(r.id)[0] }));
+        while (heap.length) {
+          heap.sort((a, b) => a.dist - b.dist || b.r.rank - a.r.rank || a.r.id - b.r.id);
+          const { r, target, step } = heap.shift();
+          if (!claimed.has(target)) {
+            claimed.add(target);
+            steps.set(r.id, step);
+          } else {
+            const list = options.get(r.id);
+            let i = (pointer.get(r.id) || 0) + 1;
+            while (i < list.length && claimed.has(list[i].target)) i++;
+            pointer.set(r.id, i);
+            if (i < list.length) heap.push({ r, ...list[i] });
+          }
+        }
+        return steps;
+      }
 
-      let robots = state.initialRobots.map((r) => ({ ...r, position: [...r.position], mode: "FWD" }));
-      const marked = new Map();
-      robots.forEach((r) => marked.set(keyOf(r.position[0], r.position[1]), r.rank));
-
-      const history = [{
-        cycle: 0,
-        robots: robots.map((r) => ({ ...r, position: [...r.position] })),
-        marked: new Map(marked),
-      }];
-
-      const maxCycles = Math.max(400, explorableCount * 4);
       let cycle = 0;
-
-      while (cycle < maxCycles) {
-        if (marked.size >= explorableCount) break;
+      while (marked.size < explorable && cycle < 10000) {
+        // Once every robot is DONE nothing can change again, so stop here
+        if (done.size === robots.length) break;
         cycle++;
+        for (const r of robots) if (!marked.has(key(r.position))) marked.set(key(r.position), r.rank);
 
-        // Step 1: mark current positions
-        for (const r of robots) {
-          const k = keyOf(r.position[0], r.position[1]);
-          if (!marked.has(k)) marked.set(k, r.rank);
+        const intended = new Map(robots.map((r) => [r.id, done.has(r.id) ? r.position : forward(r)]));
+        const stuck = robots.filter((r) => !done.has(r.id) && same(intended.get(r.id), r.position));
+        const steps = backtrack(stuck);
+        for (const r of robots) r.mode = same(intended.get(r.id), r.position) ? "DONE" : "FWD";
+        for (const r of stuck) {
+          if (steps.has(r.id)) { intended.set(r.id, steps.get(r.id)); r.mode = "BCK"; }
+          else done.add(r.id);
         }
 
-        const occMap = new Map(robots.map((r) => [keyOf(r.position[0], r.position[1]), r]));
-
-        // Step 2: forward phase
-        const forwardRes = new Map();
-        const moving = [];
-        const stuck = [];
-
-        for (const r of robots) {
-          const u = r.position;
-          const uKey = keyOf(u[0], u[1]);
-          const neighbors = getNeighbors(u, rows, cols, blockedSet);
-          const c1 = [], c2 = [], c3 = [];
-
-          for (const w of neighbors) {
-            const wk = keyOf(w[0], w[1]);
-            if (marked.has(wk)) continue;
-            const wNeighbors = getNeighbors(w, rows, cols, blockedSet).filter(([x, y]) => keyOf(x, y) !== uKey);
-            let hasOcc = false, hasFreeMarked = false;
-            for (const wn of wNeighbors) {
-              const wnk = keyOf(wn[0], wn[1]);
-              if (occMap.has(wnk) || blockedSet.has(wnk)) hasOcc = true;
-              if (!occMap.has(wnk) && !blockedSet.has(wnk) && marked.has(wnk)) hasFreeMarked = true;
-            }
-            if (!hasOcc && !hasFreeMarked) c1.push(w);
-            else if (hasOcc) c2.push(w);
-            else if (hasFreeMarked) c3.push(w);
-          }
-
-          let next = u;
-          if (c1.length > 0) {
-            next = c1[Math.floor(Math.random() * c1.length)];
-          } else if (c2.length > 0) {
-            for (const w1 of c2) {
-              const w1N = getNeighbors(w1, rows, cols, blockedSet).filter(([x, y]) => keyOf(x, y) !== uKey);
-              let maxR = -1;
-              for (const wn of w1N) {
-                const nr = occMap.get(keyOf(wn[0], wn[1]));
-                if (nr && nr.rank > maxR) maxR = nr.rank;
-              }
-              if (maxR === -1 || r.rank > maxR) {
-                next = w1;
-                break;
-              }
-            }
-          } else if (c3.length > 0) {
-            for (const w1 of c3) {
-              const w1N = getNeighbors(w1, rows, cols, blockedSet).filter(([x, y]) => keyOf(x, y) !== uKey);
-              let maxM = -1;
-              for (const wn of w1N) {
-                const wnk = keyOf(wn[0], wn[1]);
-                if (!occMap.has(wnk) && !blockedSet.has(wnk) && marked.has(wnk)) {
-                  if (marked.get(wnk) > maxM) maxM = marked.get(wnk);
-                }
-              }
-              if (maxM === -1 || r.rank >= maxM) {
-                next = w1;
-                break;
-              }
-            }
-          }
-
-          forwardRes.set(r.id, next);
-          if (next[0] === u[0] && next[1] === u[1]) {
-            r.mode = "BCK";
-            stuck.push(r);
-          } else {
-            r.mode = "FWD";
-            moving.push(r);
-          }
+        // Collisions: highest rank wins, whether moving forward or backtracking
+        const winner = new Map();
+        const movers = robots.filter((r) => !same(intended.get(r.id), r.position));
+        for (const r of movers) {
+          const k = key(intended.get(r.id));
+          if (!winner.has(k) || r.rank > winner.get(k).rank) winner.set(k, r);
         }
-
-        // Step 3: BFS backtrack for stuck robots
-        const backtrackNext = new Map();
-        const backtrackDist = new Map();
-        const claimed = new Set();
-
-        const sortedStuck = [...stuck].sort((a, b) => b.rank - a.rank);
-        for (const r of sortedStuck) {
-          const otherOcc = new Set(robots.filter((o) => o.id !== r.id).map((o) => keyOf(o.position[0], o.position[1])));
-          const visited = new Set([keyOf(r.position[0], r.position[1])]);
-          const q = [[r.position, 0, null]];
-          let head = 0;
-          let found = false;
-
-          while (head < q.length) {
-            const [curr, dist, firstStep] = q[head++];
-            const ck = keyOf(curr[0], curr[1]);
-            if (dist > 0 && !marked.has(ck) && !claimed.has(ck)) {
-              claimed.add(ck);
-              backtrackNext.set(r.id, firstStep || curr);
-              backtrackDist.set(r.id, dist);
-              found = true;
-              break;
-            }
-            for (const n of getNeighbors(curr, rows, cols, blockedSet)) {
-              const nk = keyOf(n[0], n[1]);
-              if (visited.has(nk)) continue;
-              visited.add(nk);
-              if (otherOcc.has(nk)) continue;
-              q.push([n, dist + 1, firstStep || n]);
-            }
-          }
-          if (!found) {
-            backtrackNext.set(r.id, r.position);
-            backtrackDist.set(r.id, 999999);
-          }
-        }
-
-        // Step 4: intended + collision resolution
-        const intended = new Map();
-        const fwdIds = new Set(moving.map((r) => r.id));
-        const rankMap = new Map(robots.map((r) => [r.id, r.rank]));
-
-        for (const r of moving) intended.set(r.id, forwardRes.get(r.id));
-        for (const r of stuck) intended.set(r.id, backtrackNext.get(r.id));
-
-        const targetMap = new Map();
-        for (const r of robots) {
-          const t = intended.get(r.id);
-          if (t[0] !== r.position[0] || t[1] !== r.position[1]) {
-            const tk = keyOf(t[0], t[1]);
-            if (!targetMap.has(tk)) targetMap.set(tk, []);
-            targetMap.get(tk).push(r.id);
-          }
-        }
-
-        const blockedMoves = new Set();
-        for (const contenders of targetMap.values()) {
-          if (contenders.length <= 1) continue;
-          const fwd = contenders.filter((id) => fwdIds.has(id));
-          const bck = contenders.filter((id) => !fwdIds.has(id));
-          if (fwd.length > 0) {
-            bck.forEach((id) => blockedMoves.add(id));
-            if (fwd.length > 1) {
-              fwd.sort((a, b) => rankMap.get(b) - rankMap.get(a));
-              fwd.slice(1).forEach((id) => blockedMoves.add(id));
-            }
-          } else {
-            bck.sort((a, b) => (backtrackDist.get(a) - backtrackDist.get(b)) || (rankMap.get(b) - rankMap.get(a)));
-            bck.slice(1).forEach((id) => blockedMoves.add(id));
-          }
-        }
-
-        // Step 5: apply moves
-        for (const r of robots) {
-          if (!blockedMoves.has(r.id)) {
-            r.position = [...intended.get(r.id)];
-          }
-        }
-
-        history.push({
-          cycle,
-          robots: robots.map((r) => ({ ...r, position: [...r.position] })),
-          marked: new Map(marked),
-        });
+        for (const r of winner.values()) r.position = [...intended.get(r.id)];
+        history.push(snap(cycle));
       }
-
-      // Ensure final positions are marked in the last snapshot
-      const last = history[history.length - 1];
-      last.robots.forEach((r) => {
-        const k = keyOf(r.position[0], r.position[1]);
-        if (!last.marked.has(k)) last.marked.set(k, r.rank);
-      });
 
       state.history = history;
       state.currentCycle = 0;
       updateScrubber();
-      const completed = last.marked.size >= explorableCount;
+      const completed = marked.size >= explorable;
       updateStatus(
         completed
-          ? `Completed! Explored ${last.marked.size}/${explorableCount} nodes in ${cycle} cycles.`
-          : `Stopped at cycle ${cycle} (${last.marked.size}/${explorableCount} nodes).`,
+          ? `Completed! Explored ${marked.size}/${explorable} nodes in ${cycle} cycles.`
+          : `Stopped at cycle ${cycle} (${marked.size}/${explorable} nodes).`,
         completed ? "done" : "warn"
       );
       showToast(completed ? `Simulation complete in ${cycle} cycles` : `Stopped at ${cycle} cycles`);
